@@ -18,6 +18,15 @@ def _load_dotenv():
 
 _load_dotenv()
 
+
+def _num(name: str, default):
+    """قيمة رقمية من البيئة؛ إذا فاضية أو غلط بنرجع للافتراضي."""
+    try:
+        v = os.getenv(name, "").strip()
+        return type(default)(float(v)) if v else default
+    except ValueError:
+        return default
+
 TZ = "Asia/Jerusalem"
 
 # المناطق الأساسية (عليها التركيز) — إحداثيات مراكز الأحياء
@@ -56,11 +65,11 @@ CHAT_IDS = [c.strip() for c in os.getenv("CHAT_IDS", "").split(",") if c.strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "")
 
 # حساسية البرد: 0 = عادي، +2 = بتبرد أكتر من الناس، -2 = بتشوب بسرعة
-COLD_OFFSET = float(os.getenv("COLD_OFFSET", "0"))
+COLD_OFFSET = _num("COLD_OFFSET", 0.0)
 
 # ساعات الطلعة المعتادة (لحساب اللبس)
-OUT_START = int(os.getenv("OUT_START", "7"))
-OUT_END = int(os.getenv("OUT_END", "19"))
+OUT_START = _num("OUT_START", 7)
+OUT_END = _num("OUT_END", 19)
 
-MORNING_HOUR = int(os.getenv("MORNING_HOUR", "6"))
-EVENING_HOUR = int(os.getenv("EVENING_HOUR", "21"))
+MORNING_HOUR = _num("MORNING_HOUR", 6)
+EVENING_HOUR = _num("EVENING_HOUR", 21)

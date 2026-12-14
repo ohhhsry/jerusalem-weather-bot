@@ -19,7 +19,7 @@ def call(method: str, **params):
 
 
 def keyboard() -> dict:
-    rows = [["☀️ اليوم", "🌙 بكرا"], ["☔ متى الشتا؟", "👔 شو ألبس؟"], ["📡 هلأ", "📅 الأسبوع"]]
+    rows = [["☀️ اليوم", "🌙 بكرا"], ["☔ متى الشتا؟", "👔 شو ألبس؟"], ["📡 هلأ", "📅 الأسبوع"], ["🌀 المنخفضات", "🧺 الغسيل"]]
     kb = [[{"text": t} for t in r] for r in rows]
     if config.WEBAPP_URL:
         kb.append([{"text": "🗺 افتح شاشة الطقس", "web_app": {"url": config.WEBAPP_URL}}])
@@ -41,6 +41,9 @@ COMMANDS = [
     {"command": "outfit", "description": "شو ألبس؟"},
     {"command": "now", "description": "الطقس هلأ"},
     {"command": "week", "description": "الأسبوع"},
+    {"command": "systems", "description": "المنخفضات الجاية"},
+    {"command": "laundry", "description": "بنقدر ننشر الغسيل؟"},
+    {"command": "help", "description": "كيف أسأل"},
 ]
 
 

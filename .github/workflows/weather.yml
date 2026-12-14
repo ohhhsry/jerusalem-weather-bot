@@ -1,9 +1,9 @@
-# الخيار أ: البوت بيشتغل كل ساعة مجاناً على GitHub Actions
+# الخيار أ: البوت بيشتغل كل 5 دقايق مجاناً على GitHub Actions
 name: طقس القدس
 
 on:
   schedule:
-    - cron: "2 * * * *"        # كل ساعة (الكود بيعرف لحاله إذا هي 6 الصبح بتوقيت القدس)
+    - cron: "*/5 * * * *"      # كل 5 دقايق (الكود بيعرف لحاله إذا صارت 6 الصبح بتوقيت القدس)
   workflow_dispatch:           # زر تشغيل يدوي للتجربة
     inputs:
       mode:
@@ -11,7 +11,7 @@ on:
         default: "morning"
 
 permissions:
-  actions: write               # عشان نمنع GitHub يوقّف الجدولة بعد 60 يوم
+  actions: write               # عشان نمنع GitHub يوقّف الجدولة بعد 60 يوم + حفظ الذاكرة
 
 concurrency:
   group: weather
@@ -26,19 +26,41 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      # ذاكرة البوت (شو بعت اليوم) — عشان ما يكرر رسالة الصبح أو التنبيه
+      - name: استرجاع الذاكرة
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+
       - name: تشغيل البوت
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           CHAT_IDS: ${{ secrets.CHAT_IDS }}
           WEBAPP_URL: ${{ vars.WEBAPP_URL }}
           COLD_OFFSET: ${{ vars.COLD_OFFSET }}
-        run: python run_once.py ${{ github.event.inputs.mode || 'auto' }}
+        run: |
+          mkdir -p state
+          python run_once.py ${{ github.event.inputs.mode || 'auto' }}
 
-      - name: إبقاء الجدولة شغّالة (مرة بالأسبوع)
+      - name: حفظ الذاكرة
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}
+
+      - name: تنظيف ذاكرات قديمة + إبقاء الجدولة شغّالة
         if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$(date -u +%u%H)" = "103" ]; then
+          # نخلي آخر 5 نسخ من الذاكرة بس
+          gh cache list --repo "${{ github.repository }}" --key state- --limit 100 --json id --jq '.[5:][].id' \
+            | xargs -r -n1 gh cache delete --repo "${{ github.repository }}" || true
+          # مرة بالأسبوع (الإثنين 03:00 UTC)
+          if [ "$(date -u +%u%H)" = "103" ] && [ "$(date -u +%-M)" -lt 5 ]; then
             gh api -X PUT "repos/${{ github.repository }}/actions/workflows/weather.yml/enable" || true
           fi

@@ -21,7 +21,7 @@ API = "https://api.open-meteo.com/v1/forecast"
 VARS = [
     "temperature_2m", "apparent_temperature", "precipitation",
     "precipitation_probability", "weather_code", "wind_speed_10m",
-    "wind_gusts_10m", "relative_humidity_2m", "cloud_cover",
+    "wind_gusts_10m", "relative_humidity_2m", "cloud_cover", "pressure_msl",
 ]
 THUNDER = {95, 96, 99}
 SNOW = {71, 73, 75, 77, 85, 86}
@@ -43,6 +43,7 @@ class Hour:
     thunder: bool
     snow: bool
     hail: bool
+    pressure: float = 0.0
 
     @property
     def wet(self) -> bool:
@@ -150,13 +151,13 @@ def _get_json(url: str, tries: int = 3):
     raise RuntimeError(f"فشل جلب الطقس: {last}")
 
 
-def _build_hours(hourly: dict) -> list[Hour]:
+def _build_hours(hourly: dict, models: list[str] | None = None) -> list[Hour]:
     out = []
     times = hourly["time"]
-    models = config.MODELS
+    models = config.MODELS if models is None else models
     for i, t in enumerate(times):
         def col(var):
-            return [hourly.get(f"{var}_{m}", [None] * len(times))[i] for m in models]
+            return [hourly.get(f"{var}_{m}" if m else var, [None] * len(times))[i] for m in models]
 
         temps = col("temperature_2m")
         if all(v is None for v in temps):
@@ -186,6 +187,7 @@ def _build_hours(hourly: dict) -> list[Hour]:
             humidity=round(_median(col("relative_humidity_2m")) or 0, 0),
             cloud=round(_median(col("cloud_cover")) or 0, 0),
             thunder=thunder, snow=snow, hail=hail,
+            pressure=round(_median(col("pressure_msl")) or 0, 1),
         ))
     return out
 
@@ -214,6 +216,68 @@ def fetch_all(days: int = 8, max_age: int = 900) -> dict[str, Forecast]:
     result = {p["key"]: Forecast(p, _build_hours(d["hourly"]), now) for p, d in zip(places, data)}
     _cache.update(t=time.time(), data=result)
     return result
+
+
+_long_cache: dict = {"t": 0, "data": None}
+
+
+def fetch_long(max_age: int = 1800) -> list[Hour]:
+    """توقع 16 يوم لبيت حنينا (للمنخفضات الجاية). كاش نص ساعة."""
+    if _long_cache["data"] and time.time() - _long_cache["t"] < max_age:
+        return _long_cache["data"]
+    p = config.PRIMARY[0]
+    q = {"latitude": p["lat"], "longitude": p["lon"], "hourly": ",".join(VARS),
+         "models": ",".join(config.MODELS), "timezone": config.TZ, "forecast_days": 16}
+    hours = _build_hours(_get_json(API + "?" + urllib.parse.urlencode(q))["hourly"])
+    _long_cache.update(t=time.time(), data=hours)
+    return hours
+
+
+ARCHIVE = "https://archive-api.open-meteo.com/v1/archive"
+FORECAST_PAST_DAYS = 90     # الـ API بيعطي لحد ~93 يوم لورا
+FORECAST_AHEAD_DAYS = 15    # ولحد 15 يوم لقدّام
+
+
+def fetch_day(place: dict, d) -> tuple[list[Hour], str]:
+    """طقس يوم معيّن لمنطقة وحدة. بيرجع (الساعات، المصدر: forecast/archive)."""
+    today = datetime.now(TZINFO).date()
+    delta = (d - today).days
+    if -FORECAST_PAST_DAYS <= delta <= FORECAST_AHEAD_DAYS:
+        q = {"latitude": place["lat"], "longitude": place["lon"], "hourly": ",".join(VARS),
+             "models": ",".join(config.MODELS), "timezone": config.TZ,
+             "start_date": d.isoformat(), "end_date": d.isoformat()}
+        data = _get_json(API + "?" + urllib.parse.urlencode(q))
+        return _build_hours(data["hourly"]), "forecast"
+    if delta < 0:
+        vars_ = [v for v in VARS if v != "precipitation_probability"]
+        q = {"latitude": place["lat"], "longitude": place["lon"], "hourly": ",".join(vars_),
+             "timezone": config.TZ, "start_date": d.isoformat(), "end_date": d.isoformat()}
+        data = _get_json(ARCHIVE + "?" + urllib.parse.urlencode(q))
+        return _build_hours(data["hourly"], [""]), "archive"
+    return [], "too_far"
+
+
+def climate_normal(place: dict, d, years: int = 10, window: int = 3) -> dict | None:
+    """المعدل لنفس التاريخ بآخر 10 سنين (للتواريخ البعيدة اللي ما إلها توقع)."""
+    end_year = datetime.now(TZINFO).year - 1
+    q = {"latitude": place["lat"], "longitude": place["lon"],
+         "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum",
+         "timezone": config.TZ, "start_date": f"{end_year - years + 1}-01-01",
+         "end_date": f"{end_year}-12-31"}
+    data = _get_json(ARCHIVE + "?" + urllib.parse.urlencode(q))["daily"]
+    mx, mn, wet, n = [], [], 0, 0
+    for t, a, b, p in zip(data["time"], data["temperature_2m_max"], data["temperature_2m_min"], data["precipitation_sum"]):
+        day = datetime.fromisoformat(t).date()
+        try:
+            same = day.replace(year=d.year)
+        except ValueError:
+            continue
+        if abs((same - d).days) <= window and a is not None:
+            mx.append(a); mn.append(b); n += 1
+            wet += 1 if (p or 0) >= 1 else 0
+    if not n:
+        return None
+    return {"max": sum(mx) / len(mx), "min": sum(mn) / len(mn), "rain_pct": round(100 * wet / n), "years": years}
 
 
 def upcoming_rain_start(fc: Forecast, now: datetime | None = None, within_min: int = 75) -> RainWindow | None:

@@ -22,6 +22,8 @@ from telegram.ext import (Application, CommandHandler, ContextTypes,
 
 from weatherbot import config
 from weatherbot import messages as M
+from weatherbot.ask import HELP
+from weatherbot.ask import answer as ask_answer
 from weatherbot.weather import TZINFO, fetch_all, upcoming_rain_start
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
@@ -53,11 +55,13 @@ BTN = {
     "👔 شو ألبس؟": "outfit",
     "📡 هلأ": "now",
     "📅 الأسبوع": "week",
+    "🌀 المنخفضات": "systems",
+    "🧺 الغسيل": "laundry",
 }
 
 
 def keyboard():
-    rows = [["☀️ اليوم", "🌙 بكرا"], ["☔ متى الشتا؟", "👔 شو ألبس؟"], ["📡 هلأ", "📅 الأسبوع"]]
+    rows = [["☀️ اليوم", "🌙 بكرا"], ["☔ متى الشتا؟", "👔 شو ألبس؟"], ["📡 هلأ", "📅 الأسبوع"], ["🌀 المنخفضات", "🧺 الغسيل"]]
     kb = [[KeyboardButton(t) for t in r] for r in rows]
     if config.WEBAPP_URL:
         kb.append([KeyboardButton("🗺 افتح شاشة الطقس", web_app=WebAppInfo(config.WEBAPP_URL))])
@@ -72,6 +76,8 @@ BUILDERS = {
     "now": M.now_message,
     "week": M.week_message,
     "morning": M.morning_message,
+    "systems": M.systems_message,
+    "laundry": M.laundry_message,
 }
 
 
@@ -101,7 +107,9 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "🕕 كل يوم <b>6 الصبح</b>: الطقس + شو تلبس قبل ما تطلع\n"
         "🌙 كل يوم <b>9 المسا</b>: طقس بكرا عشان تجهّز أواعيك\n"
         "⚠️ <b>تنبيه قبل الشتا</b> بحوالي ساعة\n\n"
-        "استعمل الأزرار تحت 👇 (أو /stop لوقف الرسائل التلقائية)\n"
+        "استعمل الأزرار تحت 👇 أو اسألني عن أي يوم بكلامك العادي\n"
+        "(مثلاً: بتشتي الخميس؟ · شو ألبس بكرا الصبح؟ · الطقس برام الله 20/12)\n"
+        "/stop لوقف الرسائل التلقائية\n"
         f"<i>رقم المحادثة: <code>{cid}</code></i>",
         parse_mode=ParseMode.HTML, reply_markup=keyboard())
 
@@ -121,19 +129,17 @@ def cmd(kind):
 async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     txt = (update.message.text or "").strip()
     kind = BTN.get(txt)
-    if not kind:
-        low = txt.replace("ة", "ه")
-        if "شتا" in low or "مطر" in low:
-            kind = "rain"
-        elif "البس" in low or "ألبس" in low or "لبس" in low:
-            kind = "outfit"
-        elif "بكرا" in low or "بكره" in low:
-            kind = "tomorrow"
-        elif "اسبوع" in low or "أسبوع" in low:
-            kind = "week"
-        else:
-            kind = "today"
-    await reply(update, kind)
+    if kind:
+        await reply(update, kind)
+        return
+    # أي سؤال تاني → الشات (بيفهم التاريخ والمنطقة والموضوع)
+    await update.effective_chat.send_action("typing")
+    try:
+        text = await asyncio.to_thread(ask_answer, txt)
+    except Exception as e:  # noqa: BLE001
+        log.exception("ask failed")
+        text = f"😕 صار في مشكلة: <code>{e}</code>"
+    await update.effective_message.reply_text(text, parse_mode=ParseMode.HTML, reply_markup=keyboard())
 
 
 # ---------- المهام التلقائية ----------
@@ -184,6 +190,7 @@ async def post_init(app: Application):
     await app.bot.set_my_commands([
         ("today", "طقس اليوم"), ("tomorrow", "طقس بكرا"), ("rain", "متى الشتا؟"),
         ("outfit", "شو ألبس؟"), ("now", "الطقس هلأ"), ("week", "الأسبوع"),
+        ("systems", "المنخفضات الجاية"), ("laundry", "بنقدر ننشر الغسيل؟"), ("help", "كيف أسأل"),
         ("start", "تشغيل الرسائل التلقائية"), ("stop", "وقف الرسائل التلقائية"),
     ])
     if config.WEBAPP_URL:
@@ -218,7 +225,11 @@ def main():
     app = Application.builder().token(config.TELEGRAM_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("stop", stop))
-    for k in ("today", "tomorrow", "rain", "outfit", "now", "week", "morning"):
+
+    async def help_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+        await update.message.reply_text(HELP, parse_mode=ParseMode.HTML, reply_markup=keyboard())
+    app.add_handler(CommandHandler("help", help_cmd))
+    for k in ("today", "tomorrow", "rain", "outfit", "now", "week", "morning", "systems", "laundry"):
         app.add_handler(CommandHandler(k, cmd(k)))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
 

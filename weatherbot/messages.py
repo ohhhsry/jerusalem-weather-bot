@@ -238,6 +238,61 @@ def secondary_block(data: dict[str, Forecast], d: date, from_hour: int = 0) -> s
     return "\n".join(lines)
 
 
+def system_text(s, today: date) -> str:
+    """وصف منخفض واحد."""
+    dur = (s.end.date() - s.start.date()).days + 1
+    dur_t = "يوم واحد" if dur == 1 else "يومين" if dur == 2 else f"{dur} أيام"
+    when_s = f"{day_label(s.start.date(), today)} {s.start.day}/{s.start.month}"
+    when_e = f"{day_label(s.end.date(), today)} {s.end.day}/{s.end.month}"
+    lines = [f"{s.icon} <b>{s.kind} — {s.strength}</b>"]
+    if s.kind == "موجة برد":
+        lines.append(f"📆 من {when_s} لـ {when_e} ({dur_t})")
+        lines.append(f"🌡 العظمى حوالي {round(s.tmax)}° والصغرى لحد {round(s.tmin)}°")
+    else:
+        lines.append(f"📆 بيبلش {when_s} حوالي {ar_hour(s.start)}\n"
+                     f"🏁 بيخلص {when_e} حوالي {ar_hour(s.end)} ({dur_t})")
+        lines.append(f"🌧 مجموع الشتا ~{s.total:.0f} ملم · 🌡 {round(s.tmax)}°/{round(s.tmin)}°")
+    lines += s.notes
+    lines.append(f"🎯 الثقة: {s.confidence}")
+    return "\n".join(lines)
+
+
+def systems_block(long_hours, now: datetime, limit_days: int = 16) -> str:
+    from .systems import find_systems
+    today = now.date()
+    sys_ = [s for s in find_systems(long_hours, now) if (s.start.date() - today).days <= limit_days]
+    if not sys_:
+        return "🌀 <b>المنخفضات</b>\n✅ ما في منخفضات بالأسبوعين الجايين — أجواء مستقرة"
+    return "🌀 <b>المنخفضات الجاية</b>\n\n" + "\n\n".join(system_text(s, today) for s in sys_)
+
+
+def systems_message(data=None, now=None) -> str:
+    from .weather import fetch_long
+    now = now or datetime.now(TZINFO)
+    return systems_block(fetch_long(), now) + "\n" + footer(now)
+
+
+def laundry_line(hours: list[Hour], from_hour: int = 8) -> str:
+    from .systems import laundry
+    l = laundry(hours, from_hour)
+    return f"🧺 <b>الغسيل:</b> {l.icon} {l.title}" + (f"\n   {l.detail}" if l.detail else "")
+
+
+def laundry_message(data, now=None) -> str:
+    now = now or datetime.now(TZINFO)
+    bh = data["beit_hanina"]
+    lines = ["🧺 <b>بنقدر ننشر الغسيل؟</b> (بيت حنينا)", ""]
+    for i in range(4):
+        d = now.date() + timedelta(days=i)
+        hrs = bh.day(d)
+        if not hrs:
+            continue
+        from .systems import laundry
+        l = laundry(hrs, now.hour if i == 0 else 8)
+        lines.append(f"{l.icon} <b>{day_label(d, now.date())}</b>: {l.title}" + (f"\n   {l.detail}" if l.detail else ""))
+    return "\n".join(lines) + footer(now)
+
+
 def footer(now: datetime) -> str:
     return (f"\n<i>🛰 دمج 5 نماذج عالمية (أوروبي، ألماني، أمريكي، بريطاني، فرنسي) · "
             f"تحديث {ar_hour(now)} {now:%H:%M}</i>")
@@ -253,11 +308,21 @@ def morning_message(data: dict[str, Forecast], now: datetime | None = None) -> s
         place_block(bh, d, now.hour, show_now=True),
         place_block(sh, d, now.hour, show_now=True),
         outfit_block(_out_hours(bh, d) or day_rest),
+        laundry_line(bh.day(d), now.hour),
         "🕐 <b>ساعة بساعة (بيت حنينا)</b>\n" + hourly_block([h for h in day_rest if h.time.hour >= 6]),
         "📰 <b>النشرة</b>\n" + narrative([h for h in bh.day(d) if 6 <= h.time.hour <= 22], _night(bh, d)),
-        secondary_block(data, d, now.hour),
     ]
-    return "\n\n".join(parts) + footer(now)
+    parts.append(_systems_safe(now))
+    parts.append(secondary_block(data, d, now.hour))
+    return "\n\n".join(p for p in parts if p) + footer(now)
+
+
+def _systems_safe(now, limit_days: int = 10) -> str:
+    try:
+        from .weather import fetch_long
+        return systems_block(fetch_long(), now, limit_days)
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def today_message(data, now=None) -> str:
@@ -281,6 +346,7 @@ def tomorrow_message(data, now=None, evening: bool = False) -> str:
     parts = [f"{title}\n📅 {ar_date(d)}",
              place_block(bh, d), place_block(sh, d),
              outfit_block(_out_hours(bh, d), "🎒 <b>جهّز لبس بكرا من هلأ:</b>"),
+             laundry_line(bh.day(d)),
              "🕐 <b>ساعة بساعة (بيت حنينا)</b>\n" + hourly_block([h for h in bh.day(d) if 6 <= h.time.hour <= 22], 3),
              "📰 <b>النشرة</b>\n" + narrative([h for h in bh.day(d) if 6 <= h.time.hour <= 22], _night(bh, d)),
              secondary_block(data, d)]

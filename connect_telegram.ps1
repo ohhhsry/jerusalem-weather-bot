@@ -20,21 +20,23 @@ try { $me = (Invoke-RestMethod "$api/getMe").result }
 catch { Write-Host "That token is not valid. Copy it again from BotFather and re-run." -ForegroundColor Red; exit 1 }
 Write-Host ("Bot found: @" + $me.username) -ForegroundColor Green
 
-# skip any old messages
-$old = (Invoke-RestMethod "$api/getUpdates?timeout=0").result
-$offset = 0
-if ($old.Count -gt 0) { $offset = $old[-1].update_id + 1 }
+# make sure no webhook blocks getUpdates
+try { Invoke-RestMethod "$api/deleteWebhook" | Out-Null } catch {}
 
 Write-Host ""
-Write-Host ("3) Open https://t.me/" + $me.username + " and press START (or send it any message). Waiting...") -ForegroundColor Yellow
+Write-Host ("3) Open https://t.me/" + $me.username + " and press START, or just send it any message (e.g. hi). Waiting...") -ForegroundColor Yellow
 Start-Process ("https://t.me/" + $me.username)
 $chat = $null
-for ($i = 0; $i -lt 90 -and -not $chat; $i++) {
-  $ups = (Invoke-RestMethod "$api/getUpdates?timeout=2&offset=$offset").result
-  foreach ($u in $ups) { if ($u.message -and $u.message.chat) { $chat = [string]$u.message.chat.id; $name = $u.message.chat.first_name } }
-  if (-not $chat) { Start-Sleep 1 }
+# messages sent earlier (before the token was pasted) count too
+for ($i = 0; $i -lt 150 -and -not $chat; $i++) {
+  $ups = (Invoke-RestMethod "$api/getUpdates?timeout=2").result
+  foreach ($u in $ups) {
+    $m = $u.message; if (-not $m) { $m = $u.edited_message }; if (-not $m) { $m = $u.my_chat_member }
+    if ($m -and $m.chat -and $m.chat.type -eq "private") { $chat = [string]$m.chat.id; $name = $m.chat.first_name }
+  }
+  if (-not $chat) { Start-Sleep 1; if ($i % 10 -eq 9) { Write-Host "  still waiting - send the bot any message..." } }
 }
-if (-not $chat) { Write-Host "No message received within 3 minutes. Run the script again." -ForegroundColor Red; exit 1 }
+if (-not $chat) { Write-Host "No message received within 5 minutes. Send the bot a message, then run the script again." -ForegroundColor Red; exit 1 }
 Write-Host ("Got you, $name - chat ID: $chat") -ForegroundColor Green
 
 Write-Host "4) Saving TELEGRAM_TOKEN and CHAT_IDS as GitHub Secrets..."

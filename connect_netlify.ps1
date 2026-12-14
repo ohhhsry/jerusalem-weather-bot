@@ -15,12 +15,19 @@ Write-Host ""
 Write-Host "=== Jerusalem Weather Bot - move to Netlify ===" -ForegroundColor Cyan
 Write-Host "(first run downloads the Netlify tool - may take a minute)"
 
-Invoke-NL status *> $null
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "0) Sign in to Netlify: a browser page opens - click Authorize." -ForegroundColor Yellow
-  Invoke-NL login
-  Invoke-NL status *> $null
-  if ($LASTEXITCODE -ne 0) { Write-Host "Netlify sign-in did not finish. Run the script again." -ForegroundColor Red; exit 1 }
+function Test-NL { $o = (Invoke-NL api getSite --data "{\`"site_id\`":\`"$site\`"}" 2>&1 | Out-String); return ($o -match '"name"\s*:\s*"jerusalem-weather-bh"') }
+if (-not (Test-NL)) {
+  Write-Host "0) Sign in to Netlify: a browser page opens - click Authorize, then come back here." -ForegroundColor Yellow
+  $req = (Invoke-NL login --request "jerusalem-weather-bot" 2>&1 | Out-String)
+  $tk = [regex]::Match($req, 'Ticket ID:\s*([0-9a-f]+)').Groups[1].Value
+  $url = [regex]::Match($req, 'https://app\.netlify\.com/authorize\S+').Value
+  if (-not $tk) { Invoke-NL login --new }
+  else {
+    Write-Host "If the browser does not open, open this link:" ; Write-Host $url -ForegroundColor Cyan
+    Start-Process $url
+    for ($i = 0; $i -lt 60; $i++) { Start-Sleep 3; $c = (Invoke-NL login --check $tk 2>&1 | Out-String); if ($c -match 'Status:\s*authorized') { break } }
+  }
+  if (-not (Test-NL)) { Write-Host "Netlify sign-in did not finish. Run the script again." -ForegroundColor Red; exit 1 }
 }
 Write-Host "Netlify: signed in" -ForegroundColor Green
 

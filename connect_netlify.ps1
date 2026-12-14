@@ -6,18 +6,20 @@
 $ErrorActionPreference = "Continue"
 $site = "0f4ede46-6513-46a9-9bc2-89f6d7f5d1bd"
 $hook = "https://jerusalem-weather-bh.netlify.app/tg"
-$nl = Join-Path $env:APPDATA "npm\netlify.cmd"
-if (-not (Test-Path $nl)) { $nl = "netlify" }
 $env:PATH = "C:\Program Files\nodejs;$env:PATH"
+$nl = Join-Path $env:APPDATA "npm\netlify.cmd"
+if (-not (Test-Path $nl)) { $nl = "C:\Program Files\nodejs\npx.cmd"; $pre = @("-y", "netlify-cli@27") } else { $pre = @() }
+function Invoke-NL { & $nl @pre @args }
 
 Write-Host ""
 Write-Host "=== Jerusalem Weather Bot - move to Netlify ===" -ForegroundColor Cyan
+Write-Host "(first run downloads the Netlify tool - may take a minute)"
 
-& $nl status *> $null
+Invoke-NL status *> $null
 if ($LASTEXITCODE -ne 0) {
   Write-Host "0) Sign in to Netlify: a browser page opens - click Authorize." -ForegroundColor Yellow
-  & $nl login
-  & $nl status *> $null
+  Invoke-NL login
+  Invoke-NL status *> $null
   if ($LASTEXITCODE -ne 0) { Write-Host "Netlify sign-in did not finish. Run the script again." -ForegroundColor Red; exit 1 }
 }
 Write-Host "Netlify: signed in" -ForegroundColor Green
@@ -29,11 +31,11 @@ try { $me = (Invoke-RestMethod "$api/getMe").result } catch { Write-Host "That t
 Write-Host ("Bot found: @" + $me.username) -ForegroundColor Green
 
 Write-Host "2) Saving the token on Netlify..."
-& $nl env:set TELEGRAM_TOKEN $token --site $site | Out-Null
+Invoke-NL env:set TELEGRAM_TOKEN $token --site $site | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "Saving the token failed." -ForegroundColor Red; exit 1 }
 
 Write-Host "3) Redeploying (about a minute)..."
-& $nl deploy --prod --dir docs --functions netlify/functions --no-build --site $site | Out-Null
+Invoke-NL deploy --prod --dir docs --functions netlify/functions --no-build --site $site | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Host "Deploy failed." -ForegroundColor Red; exit 1 }
 
 Write-Host "4) Connecting Telegram to Netlify..."

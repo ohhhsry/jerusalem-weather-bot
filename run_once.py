@@ -65,7 +65,9 @@ def answer_pending(data):
 
 def main():
     if not config.TELEGRAM_TOKEN or not config.CHAT_IDS:
-        raise SystemExit("❌ لازم TELEGRAM_TOKEN و CHAT_IDS (بالـ Secrets أو ملف .env)")
+        # بدون فشل: عشان GitHub ما يبعتلك إيميل خطأ كل ساعة قبل ما تحط الـ Secrets
+        print("⏸ لسا ما في TELEGRAM_TOKEN و CHAT_IDS — حطهم بالـ Secrets وبيشتغل البوت لحاله")
+        return
     mode = sys.argv[1] if len(sys.argv) > 1 else "auto"
     now = datetime.now(TZINFO)
     data = fetch_all()

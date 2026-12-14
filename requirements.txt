@@ -1,0 +1,4 @@
+# الخيار أ (GitHub Actions) ما بيحتاج إشي — بس مكتبات بايثون الأساسية.
+# الخيار ب (بوت شغّال دايماً):
+python-telegram-bot[job-queue]>=21,<22
+tzdata

@@ -1,0 +1,14 @@
+{
+  "name": "طقس بيت حنينا وشعفاط",
+  "short_name": "طقس القدس",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#16212c",
+  "theme_color": "#16212c",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

@@ -1,0 +1,44 @@
+# الخيار أ: البوت بيشتغل كل ساعة مجاناً على GitHub Actions
+name: طقس القدس
+
+on:
+  schedule:
+    - cron: "2 * * * *"        # كل ساعة (الكود بيعرف لحاله إذا هي 6 الصبح بتوقيت القدس)
+  workflow_dispatch:           # زر تشغيل يدوي للتجربة
+    inputs:
+      mode:
+        description: "auto / morning / evening / alert / replies"
+        default: "morning"
+
+permissions:
+  actions: write               # عشان نمنع GitHub يوقّف الجدولة بعد 60 يوم
+
+concurrency:
+  group: weather
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: تشغيل البوت
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT_IDS: ${{ secrets.CHAT_IDS }}
+          WEBAPP_URL: ${{ vars.WEBAPP_URL }}
+          COLD_OFFSET: ${{ vars.COLD_OFFSET }}
+        run: python run_once.py ${{ github.event.inputs.mode || 'auto' }}
+
+      - name: إبقاء الجدولة شغّالة (مرة بالأسبوع)
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(date -u +%u%H)" = "103" ]; then
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/weather.yml/enable" || true
+          fi

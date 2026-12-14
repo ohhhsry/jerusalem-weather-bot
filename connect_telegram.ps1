@@ -11,6 +11,18 @@ if (-not (Test-Path $gh)) { $gh = "gh" }
 
 Write-Host ""
 Write-Host "=== Jerusalem Weather Bot - Telegram setup ===" -ForegroundColor Cyan
+
+# GitHub sign-in (needed to save the secrets)
+$ErrorActionPreference = "Continue"
+& $gh auth status *> $null
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "0) First sign in to GitHub: copy the code shown below, press Enter, paste it in the browser and approve." -ForegroundColor Yellow
+  & $gh auth login -h github.com -p https -w -s "repo,workflow"
+  & $gh auth status *> $null
+  if ($LASTEXITCODE -ne 0) { Write-Host "GitHub sign-in did not finish. Run the script again." -ForegroundColor Red; exit 1 }
+}
+$ErrorActionPreference = "Stop"
+Write-Host "GitHub: signed in" -ForegroundColor Green
 Write-Host "1) In Telegram: send /newbot to @BotFather and copy the token"
 $sec = Read-Host "2) Paste the token here and press Enter (it will stay hidden)" -AsSecureString
 $token = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)).Trim()
@@ -41,7 +53,9 @@ Write-Host ("Got you, $name - chat ID: $chat") -ForegroundColor Green
 
 Write-Host "4) Saving TELEGRAM_TOKEN and CHAT_IDS as GitHub Secrets..."
 & $gh secret set TELEGRAM_TOKEN --repo $repo --body $token
+if ($LASTEXITCODE -ne 0) { Write-Host "Saving TELEGRAM_TOKEN failed." -ForegroundColor Red; exit 1 }
 & $gh secret set CHAT_IDS --repo $repo --body $chat
+if ($LASTEXITCODE -ne 0) { Write-Host "Saving CHAT_IDS failed." -ForegroundColor Red; exit 1 }
 
 # bot commands + weather page button
 $cmds = @(
@@ -56,6 +70,7 @@ Invoke-RestMethod "$api/setChatMenuButton" -Method Post -ContentType "applicatio
 
 Write-Host "5) Sending you the morning message as a test..."
 & $gh workflow run weather.yml --repo $repo -f mode=morning
+if ($LASTEXITCODE -ne 0) { Write-Host "Could not start the test run." -ForegroundColor Red; exit 1 }
 Write-Host ""
 Write-Host "Done! You will get a Telegram message within about a minute." -ForegroundColor Green
 Write-Host "From now on: 6 AM outfit + weather, 9 PM tomorrow, rain alerts, and you can ask it anything (replies within minutes)."

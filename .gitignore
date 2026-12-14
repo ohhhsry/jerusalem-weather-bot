@@ -3,3 +3,5 @@ subscribers.json
 state/
 __pycache__/
 *.pyc
+
+.netlify/

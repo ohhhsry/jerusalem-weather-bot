@@ -1,9 +1,11 @@
 # الخيار أ: البوت بيشتغل كل 5 دقايق مجاناً على GitHub Actions
 name: طقس القدس
 
+# البوت صار شغّال على Netlify Functions (netlify/functions) — بيرد فوراً.
+# هاد الملف ضل كاحتياط يدوي بس (زر Run workflow). لترجّع الجدولة ضيف:
+#   schedule:
+#     - cron: "*/5 * * * *"
 on:
-  schedule:
-    - cron: "*/5 * * * *"      # كل 5 دقايق (الكود بيعرف لحاله إذا صارت 6 الصبح بتوقيت القدس)
   workflow_dispatch:           # زر تشغيل يدوي للتجربة
     inputs:
       mode:
